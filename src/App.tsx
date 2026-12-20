@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Workflow, WorkflowNode, WorkflowEdge, ExecutionRun, NodeType } from './types';
+import { Workflow, WorkflowNode, ExecutionRun, NodeType, HFSettings } from './types';
 import { SAMPLE_WORKFLOWS } from './data/sampleWorkflows';
 import { NODE_DEFINITIONS } from './constants/nodeDefinitions';
 import { executeWorkflow } from './engine/dagOrchestrator';
+import { loadHFSettings, saveHFSettings } from './services/huggingFaceService';
 import confetti from 'canvas-confetti';
 
 // Component imports
@@ -11,19 +12,35 @@ import { WorkflowCanvas } from './components/canvas/WorkflowCanvas';
 import { NodeInspector } from './components/inspector/NodeInspector';
 import { ExecutionDrawer } from './components/execution/ExecutionDrawer';
 import { NodeLibraryModal } from './components/sidebar/NodeLibraryModal';
+import { AISettingsModal } from './components/ai/AISettingsModal';
+import { AICopilotModal } from './components/ai/AICopilotModal';
 
 export function App() {
-  // 1. Workflows State (Offline-first localStorage)
+  // 1. Workflows State (Offline-first localStorage, preserving existing user graphs while adding new AI blueprints)
   const [workflows, setWorkflows] = useState<Workflow[]>(() => {
     const saved = localStorage.getItem('flowforge_workflows');
-    return saved ? JSON.parse(saved) : SAMPLE_WORKFLOWS;
+    if (!saved) return SAMPLE_WORKFLOWS;
+    try {
+      const parsed: Workflow[] = JSON.parse(saved);
+      if (!Array.isArray(parsed) || parsed.length === 0) return SAMPLE_WORKFLOWS;
+      const existingIds = new Set(parsed.map((w) => w.id));
+      const newBlueprints = SAMPLE_WORKFLOWS.filter(
+        (bw) => bw.id.startsWith('wf-hf-') && !existingIds.has(bw.id)
+      );
+      return [...newBlueprints, ...parsed];
+    } catch {
+      return SAMPLE_WORKFLOWS;
+    }
   });
 
   const [currentWorkflowId, setCurrentWorkflowId] = useState<string>(() => {
     return workflows[0]?.id || SAMPLE_WORKFLOWS[0].id;
   });
 
-  // 2. Execution History State
+  // 2. Hugging Face AI Settings (stored locally in browser only)
+  const [hfSettings, setHfSettings] = useState<HFSettings>(() => loadHFSettings());
+
+  // 3. Execution History State
   const [runs, setRuns] = useState<ExecutionRun[]>(() => {
     const saved = localStorage.getItem('flowforge_runs');
     return saved ? JSON.parse(saved) : [];
@@ -32,10 +49,12 @@ export function App() {
   const [activeRun, setActiveRun] = useState<ExecutionRun | null>(null);
   const [isExecuting, setIsExecuting] = useState(false);
 
-  // 3. Selection & Modals State
+  // 4. Selection & Modals State
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [showLibraryModal, setShowLibraryModal] = useState(false);
   const [showLogsDrawer, setShowLogsDrawer] = useState(false);
+  const [showAISettings, setShowAISettings] = useState(false);
+  const [showAICopilot, setShowAICopilot] = useState(false);
 
   const currentWorkflow =
     workflows.find((w) => w.id === currentWorkflowId) || workflows[0] || SAMPLE_WORKFLOWS[0];
@@ -49,14 +68,16 @@ export function App() {
     localStorage.setItem('flowforge_runs', JSON.stringify(runs));
   }, [runs]);
 
-  // Update current workflow helper
+  useEffect(() => {
+    saveHFSettings(hfSettings);
+  }, [hfSettings]);
+
   const updateCurrentWorkflow = (updater: (prev: Workflow) => Workflow) => {
     setWorkflows((prev) =>
       prev.map((w) => (w.id === currentWorkflow.id ? updater(w) : w))
     );
   };
 
-  // Node position update (drag & drop)
   const handleUpdateNodePosition = (id: string, pos: { x: number; y: number }) => {
     updateCurrentWorkflow((w) => ({
       ...w,
@@ -64,7 +85,6 @@ export function App() {
     }));
   };
 
-  // Node config update
   const handleUpdateNodeConfig = (nodeId: string, updates: Partial<WorkflowNode>) => {
     updateCurrentWorkflow((w) => ({
       ...w,
@@ -72,7 +92,6 @@ export function App() {
     }));
   };
 
-  // Delete Node & connected edges
   const handleDeleteNode = (nodeId: string) => {
     updateCurrentWorkflow((w) => ({
       ...w,
@@ -82,12 +101,10 @@ export function App() {
     if (selectedNodeId === nodeId) setSelectedNodeId(null);
   };
 
-  // Add New Node from Library
   const handleAddNode = (type: NodeType) => {
     const meta = NODE_DEFINITIONS[type];
     const newNodeId = `node-${Date.now().toString().slice(-4)}`;
 
-    // Stagger position
     const currentCount = currentWorkflow.nodes.length;
     const newPos = {
       x: 100 + (currentCount % 4) * 320,
@@ -99,12 +116,14 @@ export function App() {
       type,
       label: meta.label,
       position: newPos,
-      config: { ...meta.defaultConfig },
+      config: {
+        ...meta.defaultConfig,
+        ...(meta.category === 'ai' ? { model: hfSettings.defaultModel } : {}),
+      },
       status: 'idle',
     };
 
     updateCurrentWorkflow((w) => {
-      // Connect to previous node if available
       const lastNode = w.nodes[w.nodes.length - 1];
       const newEdges = [...w.edges];
       if (lastNode && meta.category !== 'trigger') {
@@ -127,25 +146,23 @@ export function App() {
     setSelectedNodeId(newNodeId);
   };
 
-  // Execute Workflow Pipeline
   const handleExecute = async () => {
     if (isExecuting) return;
     setIsExecuting(true);
 
-    // Reset node statuses
     updateCurrentWorkflow((w) => ({
       ...w,
       nodes: w.nodes.map((n) => ({ ...n, status: 'idle' })),
     }));
 
-    // Find trigger payload
     const triggerNode = currentWorkflow.nodes.find(
       (n) => n.type === 'webhook_trigger' || n.type === 'schedule_trigger' || n.type === 'user_event_trigger'
     );
 
-    let initialPayload = {
+    let initialPayload: Record<string, any> = {
       event: 'trigger.manual_run',
       amount: 19500,
+      message: 'Urgent: Checkout API is failing with HTTP 500 after our upgrade.',
       customer: {
         name: 'Devika Singhania',
         email: 'devika.s@enterprise-hub.com',
@@ -158,8 +175,8 @@ export function App() {
     if (triggerNode?.config?.samplePayload) {
       try {
         initialPayload = JSON.parse(triggerNode.config.samplePayload);
-      } catch (e) {
-        // fallback
+      } catch {
+        // fallback to default payload
       }
     }
 
@@ -180,17 +197,20 @@ export function App() {
                     timestamp: step.completedAt || new Date().toISOString(),
                     output: step.outputPayload,
                     error: step.errorMessage,
+                    aiMeta: step.aiMeta,
                   },
                 };
               }
               return n;
             }),
           }));
-        }
+        },
+        hfSettings
       );
 
       setRuns((prev) => [resultRun, ...prev.slice(0, 20)]);
       setActiveRun(resultRun);
+      setShowLogsDrawer(true);
 
       if (resultRun.status === 'success') {
         confetti({
@@ -206,7 +226,12 @@ export function App() {
     }
   };
 
-  // Export & Import Workflows
+  const handleLoadCopilotWorkflow = (workflow: Workflow) => {
+    setWorkflows((prev) => [workflow, ...prev]);
+    setCurrentWorkflowId(workflow.id);
+    setSelectedNodeId(null);
+  };
+
   const handleExportWorkflow = () => {
     const jsonStr = JSON.stringify(currentWorkflow, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -232,7 +257,7 @@ export function App() {
       setWorkflows((prev) => [imported, ...prev]);
       setCurrentWorkflowId(imported.id);
       alert('Workflow imported and mounted to canvas successfully!');
-    } catch (e) {
+    } catch {
       alert('Failed to parse Workflow JSON file.');
     }
   };
@@ -240,8 +265,8 @@ export function App() {
   const handleNewBlankWorkflow = () => {
     const newWf: Workflow = {
       id: `wf-${Date.now().toString().slice(-6)}`,
-      name: 'Untitled Event Pipeline',
-      description: 'Custom event-driven workflow graph',
+      name: 'Untitled AI Pipeline',
+      description: 'Custom event-driven Hugging Face AI workflow graph',
       active: false,
       version: 1,
       createdAt: new Date().toISOString(),
@@ -267,15 +292,17 @@ export function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 font-sans">
-      {/* Top Navigation Bar */}
       <TopBar
         currentWorkflow={currentWorkflow}
         allWorkflows={workflows}
         isExecuting={isExecuting}
         recentRunsCount={runs.length}
+        hfConfigured={Boolean(hfSettings.token.trim())}
         onSelectWorkflow={setCurrentWorkflowId}
         onExecute={handleExecute}
         onOpenLogs={() => setShowLogsDrawer(true)}
+        onOpenAISettings={() => setShowAISettings(true)}
+        onOpenAICopilot={() => setShowAICopilot(true)}
         onToggleActive={() =>
           updateCurrentWorkflow((w) => ({ ...w, active: !w.active }))
         }
@@ -284,7 +311,6 @@ export function App() {
         onNewWorkflow={handleNewBlankWorkflow}
       />
 
-      {/* Main Workspace: Canvas + Inspector / Execution Drawers */}
       <div className="flex-1 flex overflow-hidden relative">
         <WorkflowCanvas
           nodes={currentWorkflow.nodes}
@@ -296,7 +322,6 @@ export function App() {
           onOpenLibrary={() => setShowLibraryModal(true)}
         />
 
-        {/* Node Inspector Drawer */}
         {selectedNode && !showLogsDrawer && (
           <NodeInspector
             node={selectedNode}
@@ -306,7 +331,6 @@ export function App() {
           />
         )}
 
-        {/* Execution Logs Drawer */}
         {showLogsDrawer && (
           <ExecutionDrawer
             runs={runs}
@@ -317,11 +341,26 @@ export function App() {
         )}
       </div>
 
-      {/* Add Node Modal Catalog */}
       {showLibraryModal && (
         <NodeLibraryModal
           onClose={() => setShowLibraryModal(false)}
           onSelectNodeType={handleAddNode}
+        />
+      )}
+
+      {showAISettings && (
+        <AISettingsModal
+          settings={hfSettings}
+          onSave={setHfSettings}
+          onClose={() => setShowAISettings(false)}
+        />
+      )}
+
+      {showAICopilot && (
+        <AICopilotModal
+          settings={hfSettings}
+          onClose={() => setShowAICopilot(false)}
+          onLoadWorkflow={handleLoadCopilotWorkflow}
         />
       )}
     </div>

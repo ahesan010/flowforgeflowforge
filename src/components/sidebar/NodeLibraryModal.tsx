@@ -17,6 +17,9 @@ import {
   Database,
   FileText,
   Plus,
+  Brain,
+  Tags,
+  ScanText,
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -32,6 +35,9 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   MessageSquare,
   Database,
   FileText,
+  Brain,
+  Tags,
+  ScanText,
 };
 
 interface NodeLibraryModalProps {
@@ -44,7 +50,7 @@ export const NodeLibraryModal: React.FC<NodeLibraryModalProps> = ({
   onSelectNodeType,
 }) => {
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'trigger' | 'logic' | 'action'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'trigger' | 'ai' | 'logic' | 'action'>('all');
 
   const allNodes = Object.values(NODE_DEFINITIONS);
 
@@ -69,7 +75,7 @@ export const NodeLibraryModal: React.FC<NodeLibraryModalProps> = ({
           <div>
             <h3 className="font-black text-base text-slate-100">Node Component Library</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Select a trigger, transform step, or third-party integration action to provision
+              Select a trigger, Hugging Face AI model, transform step, or action to provision
             </p>
           </div>
           <button
@@ -82,7 +88,7 @@ export const NodeLibraryModal: React.FC<NodeLibraryModalProps> = ({
 
         {/* Search & Category Pills */}
         <div className="p-4 border-b border-slate-800/80 bg-slate-950/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-56">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -96,7 +102,8 @@ export const NodeLibraryModal: React.FC<NodeLibraryModalProps> = ({
           <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0 font-bold">
             {(
               [
-                { id: 'all', label: 'All Nodes' },
+                { id: 'all', label: 'All' },
+                { id: 'ai', label: '🤖 HF AI' },
                 { id: 'trigger', label: '⚡ Triggers' },
                 { id: 'logic', label: '🔀 Logic' },
                 { id: 'action', label: '🚀 Actions' },
@@ -107,7 +114,9 @@ export const NodeLibraryModal: React.FC<NodeLibraryModalProps> = ({
                 onClick={() => setActiveTab(t.id)}
                 className={`px-3 py-1.5 rounded-xl transition-colors shrink-0 ${
                   activeTab === t.id
-                    ? 'bg-indigo-600 text-white shadow-xs'
+                    ? t.id === 'ai'
+                      ? 'bg-fuchsia-600 text-white shadow-xs'
+                      : 'bg-indigo-600 text-white shadow-xs'
                     : 'bg-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >

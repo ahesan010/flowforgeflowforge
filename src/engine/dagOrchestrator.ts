@@ -1,24 +1,44 @@
-import { Workflow, WorkflowNode, WorkflowEdge, ExecutionRun, ExecutionStep, NodeType } from '../types';
+import {
+  Workflow,
+  WorkflowNode,
+  WorkflowEdge,
+  ExecutionRun,
+  ExecutionStep,
+  HFSettings,
+} from '../types';
+import {
+  DEFAULT_HF_SETTINGS,
+  runAIWorkflowNode,
+} from '../services/huggingFaceService';
 
 /**
- * Resolves template expressions like `{{trigger.customer.name}}` against execution context
+ * Resolves nested dot-path values like `customer.tier` against an object.
+ */
+function getNestedValue(obj: Record<string, any>, path: string): any {
+  const parts = path.split('.');
+  let current: any = obj;
+  for (const part of parts) {
+    if (current === undefined || current === null) return undefined;
+    current = current[part];
+  }
+  return current;
+}
+
+/**
+ * Resolves template expressions like `{{trigger.customer.name}}` or `{{trigger.aiAnswer}}` against execution context.
  */
 export function resolveTemplateVariables(templateStr: string, context: Record<string, any>): string {
   if (typeof templateStr !== 'string') return templateStr;
 
   return templateStr.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (_, path) => {
-    const parts = path.split('.');
-    let current: any = context;
-    for (const part of parts) {
-      if (current === undefined || current === null) return '';
-      current = current[part];
-    }
-    return current !== undefined && current !== null ? String(current) : '';
+    const val = getNestedValue(context, path);
+    if (val === undefined || val === null) return '';
+    return typeof val === 'object' ? JSON.stringify(val) : String(val);
   });
 }
 
 /**
- * Validates DAG and performs topological sorting
+ * Validates DAG and performs topological sorting (Kahn's Algorithm)
  */
 export function getTopologicalOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]): { order: WorkflowNode[]; hasCycle: boolean } {
   const inDegree: Record<string, number> = {};
@@ -63,12 +83,13 @@ export function getTopologicalOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]
 }
 
 /**
- * Executes a single workflow step simulation with real delays and state tracking
+ * Executes a workflow DAG with live Hugging Face AI nodes, variable interpolation, and step telemetry.
  */
 export async function executeWorkflow(
   workflow: Workflow,
   initialTriggerPayload: any,
-  onStepProgress?: (step: ExecutionStep, activeNodeId: string) => void
+  onStepProgress?: (step: ExecutionStep, activeNodeId: string) => void,
+  hfSettings: HFSettings = DEFAULT_HF_SETTINGS
 ): Promise<ExecutionRun> {
   const runId = `RUN-${Date.now().toString().slice(-6)}`;
   const startedAt = new Date().toISOString();
@@ -80,9 +101,14 @@ export async function executeWorkflow(
     throw new Error('Cyclic dependency detected! Workflows must be a valid Directed Acyclic Graph (DAG).');
   }
 
-  // Execution context storing output of each executed node: { [nodeId]: output, trigger: initialTriggerPayload }
+  // Deep clone trigger payload so mutations during run don't leak back to caller state
+  const safeTrigger =
+    initialTriggerPayload && typeof initialTriggerPayload === 'object'
+      ? JSON.parse(JSON.stringify(initialTriggerPayload))
+      : initialTriggerPayload;
+
   const executionContext: Record<string, any> = {
-    trigger: initialTriggerPayload,
+    trigger: safeTrigger,
   };
 
   const steps: ExecutionStep[] = [];
@@ -92,19 +118,16 @@ export async function executeWorkflow(
     const stepStart = performance.now();
     const stepStartedAt = new Date().toISOString();
 
-    // Check incoming edges
     const incomingEdges = workflow.edges.filter((e) => e.target === node.id);
     let shouldSkip = false;
 
     if (incomingEdges.length > 0) {
-      // Check if all parent nodes succeeded or if condition filter failed
       for (const edge of incomingEdges) {
         const parentStep = steps.find((s) => s.nodeId === edge.source);
         if (!parentStep || parentStep.status === 'failed' || parentStep.status === 'skipped') {
           shouldSkip = true;
           break;
         }
-        // If parent was a condition filter and evaluated to false
         if (edge.sourceHandle === 'false' || parentStep.outputPayload?.__conditionMet === false) {
           shouldSkip = true;
           break;
@@ -123,14 +146,13 @@ export async function executeWorkflow(
         durationMs: 0,
         inputPayload: null,
         outputPayload: null,
-        logs: ['Condition branch evaluate false — step bypassed.'],
+        logs: ['Condition branch evaluated false — step bypassed.'],
       };
       steps.push(skippedStep);
       onStepProgress?.(skippedStep, node.id);
       continue;
     }
 
-    // Step Execution Logic
     const step: ExecutionStep = {
       nodeId: node.id,
       nodeName: node.label,
@@ -139,7 +161,7 @@ export async function executeWorkflow(
       startedAt: stepStartedAt,
       completedAt: '',
       durationMs: 0,
-      inputPayload: executionContext,
+      inputPayload: executionContext.trigger,
       outputPayload: null,
       logs: [`Initiating execution of [${node.label}]...`],
     };
@@ -149,28 +171,57 @@ export async function executeWorkflow(
     try {
       let output: any = null;
 
-      // Realistic async pause (200ms - 800ms) for UI animation and real async behavior
-      await new Promise((r) => setTimeout(r, Math.floor(Math.random() * 350) + 250));
-
       switch (node.type) {
         case 'webhook_trigger':
         case 'schedule_trigger':
         case 'user_event_trigger':
-          output = initialTriggerPayload;
-          step.logs.push(`Payload received: ${JSON.stringify(output).slice(0, 80)}...`);
+          await new Promise((r) => setTimeout(r, 220));
+          output = executionContext.trigger;
+          step.logs.push(`Payload received: ${JSON.stringify(output).slice(0, 120)}...`);
           break;
 
+        case 'hf_llm':
+        case 'hf_classifier':
+        case 'hf_extractor': {
+          const resolvedPrompt = resolveTemplateVariables(
+            node.config.prompt || '{{trigger.message}}',
+            executionContext
+          );
+          const resolvedSystemPrompt = resolveTemplateVariables(
+            node.config.systemPrompt || '',
+            executionContext
+          );
+          const aiRes = await runAIWorkflowNode({
+            nodeType: node.type,
+            config: node.config,
+            resolvedPrompt,
+            resolvedSystemPrompt,
+            settings: hfSettings,
+          });
+          output = aiRes.output;
+          step.aiMeta = aiRes.aiMeta;
+          step.logs.push(...aiRes.logs);
+          if (executionContext.trigger && typeof executionContext.trigger === 'object') {
+            Object.assign(executionContext.trigger, aiRes.contextMutations);
+          }
+          break;
+        }
+
         case 'condition_filter': {
+          await new Promise((r) => setTimeout(r, 180));
           const field = node.config.field || 'amount';
           const op = node.config.operator || 'greater_than';
           const targetVal = node.config.value;
 
-          const currentVal = executionContext.trigger?.[field] ?? executionContext[field];
+          const currentVal =
+            getNestedValue(executionContext.trigger || {}, field) ??
+            getNestedValue(executionContext, field);
           let met = false;
 
           if (op === 'greater_than') met = Number(currentVal) > Number(targetVal);
+          else if (op === 'less_than') met = Number(currentVal) < Number(targetVal);
           else if (op === 'equals') met = String(currentVal).toLowerCase() === String(targetVal).toLowerCase();
-          else if (op === 'contains') met = String(currentVal).includes(String(targetVal));
+          else if (op === 'contains') met = String(currentVal || '').toLowerCase().includes(String(targetVal || '').toLowerCase());
           else met = Boolean(currentVal);
 
           output = {
@@ -185,25 +236,27 @@ export async function executeWorkflow(
         }
 
         case 'code_transform': {
+          await new Promise((r) => setTimeout(r, 180));
           const userCode = node.config.code || 'return input;';
-          // Safe evaluation with input context
           const transformFn = new Function('input', 'context', userCode);
           output = transformFn(executionContext.trigger, executionContext);
-          // Merge transformed fields into context
-          Object.assign(executionContext.trigger, output);
+          if (output && typeof output === 'object') {
+            Object.assign(executionContext.trigger, output);
+          }
           step.logs.push('JavaScript transform executed successfully with mutated payload.');
           break;
         }
 
         case 'delay_timer': {
-          const secs = Math.min(Number(node.config.durationSeconds) || 2, 5); // limit to 5s in demo
+          const secs = Math.min(Number(node.config.durationSeconds) || 2, 5);
           step.logs.push(`Holding execution thread for ${secs}s...`);
-          await new Promise((r) => setTimeout(r, secs * 800));
+          await new Promise((r) => setTimeout(r, secs * 600));
           output = { pausedForSeconds: secs, resumedAt: new Date().toISOString() };
           break;
         }
 
         case 'http_request': {
+          await new Promise((r) => setTimeout(r, 250));
           const resolvedUrl = resolveTemplateVariables(node.config.url || '', executionContext);
           step.logs.push(`Dispatched HTTP ${node.config.method || 'POST'} to ${resolvedUrl}`);
           output = {
@@ -219,27 +272,31 @@ export async function executeWorkflow(
         }
 
         case 'send_email': {
+          await new Promise((r) => setTimeout(r, 220));
           const recipient = resolveTemplateVariables(node.config.to || '', executionContext);
           const subject = resolveTemplateVariables(node.config.subject || '', executionContext);
           step.logs.push(`Email queued for delivery to <${recipient}>: "${subject}"`);
-          output = { messageId: `msg_${Date.now()}`, recipient, status: 'QUEUED_DELIVERED' };
+          output = { messageId: `msg_${Date.now()}`, recipient, subject, status: 'QUEUED_DELIVERED' };
           break;
         }
 
         case 'slack_notify': {
+          await new Promise((r) => setTimeout(r, 220));
           const msg = resolveTemplateVariables(node.config.message || '', executionContext);
-          step.logs.push(`Webhook pushed to Slack ${node.config.channel || '#alerts'}: "${msg.slice(0, 60)}..."`);
-          output = { channel: node.config.channel, delivered: true, timestamp: Date.now() };
+          step.logs.push(`Webhook pushed to Slack ${node.config.channel || '#alerts'}: "${msg.slice(0, 100)}"`);
+          output = { channel: node.config.channel, messagePreview: msg.slice(0, 280), delivered: true, timestamp: Date.now() };
           break;
         }
 
         case 'db_upsert': {
+          await new Promise((r) => setTimeout(r, 220));
           step.logs.push(`Executing UPSERT statement on table '${node.config.table || 'records'}'...`);
           output = { affectedRows: 1, state: 'COMMITTED', txId: `TX-${Date.now().toString().slice(-6)}` };
           break;
         }
 
         default:
+          await new Promise((r) => setTimeout(r, 200));
           output = { status: 'executed', timestamp: new Date().toISOString() };
       }
 
@@ -248,7 +305,6 @@ export async function executeWorkflow(
       step.durationMs = Math.round(performance.now() - stepStart);
       step.outputPayload = output;
 
-      // Update node in execution context
       executionContext[node.id] = output;
       steps.push(step);
       onStepProgress?.(step, node.id);

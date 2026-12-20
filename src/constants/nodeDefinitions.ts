@@ -62,6 +62,57 @@ export const NODE_DEFINITIONS: Record<NodeType, NodeMeta> = {
     },
   },
 
+  // Hugging Face AI Nodes
+  hf_llm: {
+    type: 'hf_llm',
+    label: 'HF Reasoning & Chat LLM',
+    category: 'ai',
+    description: 'Calls frontier Hugging Face open-weight models (DeepSeek V4.1 Flash, DeepSeek R1, GPT-OSS 120B) via Router API with <think> trace capture.',
+    icon: 'Brain',
+    color: 'fuchsia',
+    bgColor: 'bg-fuchsia-500/15',
+    borderColor: 'border-fuchsia-500/40',
+    defaultConfig: {
+      model: 'deepseek-ai/DeepSeek-V4.1-Flash',
+      systemPrompt:
+        'You are an expert AI agent inside FlowForge. Give direct, concise, accurate answers with actionable next steps.',
+      prompt: 'Analyze this event and draft a direct response:\n{{trigger.message}}',
+      temperature: 0.25,
+      maxTokens: 768,
+    },
+  },
+  hf_classifier: {
+    type: 'hf_classifier',
+    label: 'HF Intent Classifier',
+    category: 'ai',
+    description: 'Classifies incoming text into custom labels, priority (high/medium/low), and sentiment to drive intelligent DAG branching.',
+    icon: 'Tags',
+    color: 'violet',
+    bgColor: 'bg-violet-500/15',
+    borderColor: 'border-violet-500/40',
+    defaultConfig: {
+      model: 'deepseek-ai/DeepSeek-V4.1-Flash',
+      labels: 'urgent_bug, billing, sales, general',
+      prompt: '{{trigger.message}}',
+    },
+  },
+  hf_extractor: {
+    type: 'hf_extractor',
+    label: 'HF Structured Extractor',
+    category: 'ai',
+    description: 'Extracts clean, typed JSON fields from raw emails, tickets, invoices, or documents using Hugging Face models.',
+    icon: 'ScanText',
+    color: 'sky',
+    bgColor: 'bg-sky-500/15',
+    borderColor: 'border-sky-500/40',
+    defaultConfig: {
+      model: 'deepseek-ai/DeepSeek-V4.1-Flash',
+      fields: 'vendor, email, amount, priority, summary',
+      prompt: '{{trigger.documentText}}',
+      maxTokens: 512,
+    },
+  },
+
   // Logic & Transformations
   condition_filter: {
     type: 'condition_filter',

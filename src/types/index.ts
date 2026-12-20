@@ -1,10 +1,14 @@
-export type NodeCategory = 'trigger' | 'logic' | 'action';
+export type NodeCategory = 'trigger' | 'ai' | 'logic' | 'action';
 
 export type NodeType =
   // Triggers
   | 'webhook_trigger'
   | 'schedule_trigger'
   | 'user_event_trigger'
+  // Hugging Face AI Nodes
+  | 'hf_llm'
+  | 'hf_classifier'
+  | 'hf_extractor'
   // Logic & Transformations
   | 'condition_filter'
   | 'code_transform'
@@ -31,6 +35,27 @@ export interface NodeMeta {
 
 export type NodeExecutionStatus = 'idle' | 'running' | 'success' | 'failed' | 'skipped';
 
+export type AIMode = 'live' | 'demo';
+
+export type HFRoutingPolicy = 'default' | 'fastest' | 'cheapest';
+
+export interface HFSettings {
+  token: string;
+  defaultModel: string;
+  routingPolicy: HFRoutingPolicy;
+  baseUrl: string;
+}
+
+export interface AIStepTelemetry {
+  model: string;
+  mode: AIMode;
+  providerPolicy: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  reasoning?: string;
+}
+
 export interface WorkflowNode {
   id: string;
   type: NodeType;
@@ -43,6 +68,7 @@ export interface WorkflowNode {
     timestamp: string;
     output?: any;
     error?: string;
+    aiMeta?: AIStepTelemetry;
   };
 }
 
@@ -80,6 +106,7 @@ export interface ExecutionStep {
   outputPayload: any;
   logs: string[];
   errorMessage?: string;
+  aiMeta?: AIStepTelemetry;
 }
 
 export interface ExecutionRun {

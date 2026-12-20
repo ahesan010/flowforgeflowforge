@@ -1,6 +1,7 @@
 import React from 'react';
 import { WorkflowNode, NodeMeta } from '../../types';
 import { NODE_DEFINITIONS } from '../../constants/nodeDefinitions';
+import { HF_MODEL_CATALOG } from '../../services/huggingFaceService';
 import {
   X,
   Trash2,
@@ -137,6 +138,135 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
                 className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-[11px] text-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
             </div>
+          </div>
+        )}
+
+        {/* Hugging Face AI Nodes */}
+        {(node.type === 'hf_llm' || node.type === 'hf_classifier' || node.type === 'hf_extractor') && (
+          <div className="space-y-3">
+            <div>
+              <label className="block font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-1">
+                Hugging Face Model ID
+              </label>
+              <select
+                value={
+                  HF_MODEL_CATALOG.some((m) => m.id === node.config.model)
+                    ? node.config.model
+                    : '__custom__'
+                }
+                onChange={(e) => {
+                  if (e.target.value !== '__custom__') {
+                    handleConfigChange('model', e.target.value);
+                  }
+                }}
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-bold text-fuchsia-300 mb-1.5"
+              >
+                {HF_MODEL_CATALOG.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} ({m.badge})
+                  </option>
+                ))}
+                <option value="__custom__">Custom Model ID</option>
+              </select>
+              <input
+                type="text"
+                value={node.config.model || ''}
+                onChange={(e) => handleConfigChange('model', e.target.value)}
+                placeholder="e.g. deepseek-ai/DeepSeek-V4.1-Flash"
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-fuchsia-500"
+              />
+            </div>
+
+            {node.type === 'hf_llm' && (
+              <div>
+                <label className="block font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-1">
+                  System Prompt (Agent Persona)
+                </label>
+                <textarea
+                  rows={3}
+                  value={node.config.systemPrompt || ''}
+                  onChange={(e) => handleConfigChange('systemPrompt', e.target.value)}
+                  className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-fuchsia-500"
+                />
+              </div>
+            )}
+
+            {node.type === 'hf_classifier' && (
+              <div>
+                <label className="block font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-1">
+                  Classification Labels (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={node.config.labels || ''}
+                  onChange={(e) => handleConfigChange('labels', e.target.value)}
+                  placeholder="urgent_bug, billing, sales, general"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-[11px] text-violet-300"
+                />
+              </div>
+            )}
+
+            {node.type === 'hf_extractor' && (
+              <div>
+                <label className="block font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-1">
+                  JSON Fields to Extract (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={node.config.fields || ''}
+                  onChange={(e) => handleConfigChange('fields', e.target.value)}
+                  placeholder="vendor, email, amount, priority, summary"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-[11px] text-sky-300"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-1">
+                Input Prompt Template
+              </label>
+              <textarea
+                rows={4}
+                value={node.config.prompt || ''}
+                onChange={(e) => handleConfigChange('prompt', e.target.value)}
+                className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-fuchsia-500"
+              />
+            </div>
+
+            {node.type !== 'hf_classifier' && (
+              <div className="grid grid-cols-2 gap-2">
+                {node.type === 'hf_llm' && (
+                  <div>
+                    <label className="block font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-1">
+                      Temperature ({node.config.temperature ?? 0.25})
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={node.config.temperature ?? 0.25}
+                      onChange={(e) => handleConfigChange('temperature', Number(e.target.value))}
+                      className="w-full accent-fuchsia-500"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block font-bold text-slate-400 uppercase tracking-wider text-[10px] mb-1">
+                    Max Tokens
+                  </label>
+                  <input
+                    type="number"
+                    min="64"
+                    max="4096"
+                    step="64"
+                    value={node.config.maxTokens ?? 768}
+                    onChange={(e) => handleConfigChange('maxTokens', Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-slate-200"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -332,6 +462,18 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
             </span>
             <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
               {'{{trigger.formattedAmount}}'}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-fuchsia-950/60 border border-fuchsia-500/30 text-fuchsia-300">
+              {'{{trigger.aiAnswer}}'}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-violet-950/60 border border-violet-500/30 text-violet-300">
+              {'{{trigger.aiLabel}}'}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-violet-950/60 border border-violet-500/30 text-violet-300">
+              {'{{trigger.aiPriority}}'}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-500/30 text-sky-300">
+              {'{{trigger.aiExtracted}}'}
             </span>
           </div>
         </div>
