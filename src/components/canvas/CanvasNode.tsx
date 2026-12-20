@@ -19,6 +19,9 @@ import {
   Loader2,
   Settings,
   Trash2,
+  Brain,
+  Tags,
+  ScanText,
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -34,6 +37,9 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   MessageSquare,
   Database,
   FileText,
+  Brain,
+  Tags,
+  ScanText,
 };
 
 interface CanvasNodeProps {
@@ -76,6 +82,12 @@ export const CanvasNode: React.FC<CanvasNodeProps> = ({
         return node.config.description || node.config.cronExpression || 'Scheduled Cron';
       case 'user_event_trigger':
         return `Event: ${node.config.eventName || 'custom.event'}`;
+      case 'hf_llm':
+        return `HF: ${(node.config.model || 'DeepSeek-V4.1-Flash').split('/').pop()}`;
+      case 'hf_classifier':
+        return `Classify: ${node.config.labels || 'urgent_bug, billing, sales'}`;
+      case 'hf_extractor':
+        return `Extract: ${node.config.fields || 'vendor, amount, priority'}`;
       case 'condition_filter':
         return `if (${node.config.field || 'val'} ${node.config.operator || '=='} ${node.config.value || ''})`;
       case 'code_transform':

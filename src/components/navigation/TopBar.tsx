@@ -12,6 +12,8 @@ import {
   Layers,
   ChevronDown,
   Plus,
+  Brain,
+  Wand2,
 } from 'lucide-react';
 
 interface TopBarProps {
@@ -19,9 +21,12 @@ interface TopBarProps {
   allWorkflows: Workflow[];
   isExecuting: boolean;
   recentRunsCount: number;
+  hfConfigured: boolean;
   onSelectWorkflow: (id: string) => void;
   onExecute: () => void;
   onOpenLogs: () => void;
+  onOpenAISettings: () => void;
+  onOpenAICopilot: () => void;
   onToggleActive: () => void;
   onExportWorkflow: () => void;
   onImportWorkflow: (json: string) => void;
@@ -33,9 +38,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   allWorkflows,
   isExecuting,
   recentRunsCount,
+  hfConfigured,
   onSelectWorkflow,
   onExecute,
   onOpenLogs,
+  onOpenAISettings,
+  onOpenAICopilot,
   onToggleActive,
   onExportWorkflow,
   onImportWorkflow,
@@ -165,6 +173,33 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span>Import</span>
           <input type="file" accept=".json" onChange={handleFileChange} className="hidden" />
         </label>
+
+        {/* AI Copilot CTA */}
+        <button
+          onClick={onOpenAICopilot}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600/20 to-indigo-600/20 hover:from-fuchsia-600/35 hover:to-indigo-600/35 border border-fuchsia-500/40 text-fuchsia-200 font-bold text-xs transition-all"
+          title="Generate a full DAG workflow with Hugging Face AI"
+        >
+          <Wand2 className="w-3.5 h-3.5 text-fuchsia-300" />
+          <span className="hidden md:inline">AI Copilot</span>
+        </button>
+
+        {/* Hugging Face AI Settings Pill */}
+        <button
+          onClick={onOpenAISettings}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+            hfConfigured
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+              : 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
+          }`}
+          title="Configure Hugging Face Token & Frontier Model"
+        >
+          <Brain className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">HF AI</span>
+          <span className="text-[9px] font-mono uppercase">
+            {hfConfigured ? 'LIVE' : 'DEMO'}
+          </span>
+        </button>
 
         {/* Telemetry Logs Drawer Button */}
         <button

@@ -201,6 +201,43 @@ export const ExecutionDrawer: React.FC<ExecutionDrawerProps> = ({
                     )}
                   </div>
 
+                  {/* AI Telemetry & Reasoning Trace */}
+                  {selectedStep.aiMeta && (
+                    <div className="p-3 bg-fuchsia-950/20 rounded-xl border border-fuchsia-500/30 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-fuchsia-300 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Hugging Face Telemetry</span>
+                        </span>
+                        <span
+                          className={`text-[9px] font-mono px-2 py-0.5 rounded-full font-bold uppercase border ${
+                            selectedStep.aiMeta.mode === 'live'
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                          }`}
+                        >
+                          {selectedStep.aiMeta.mode === 'live' ? 'LIVE HF' : 'DEMO MODE'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-[10px] font-mono text-slate-300">
+                        <span>Model: <b className="text-fuchsia-300">{selectedStep.aiMeta.model}</b></span>
+                        {selectedStep.aiMeta.totalTokens !== undefined && (
+                          <span>Tokens: <b className="text-cyan-300">{selectedStep.aiMeta.totalTokens}</b></span>
+                        )}
+                      </div>
+                      {selectedStep.aiMeta.reasoning && (
+                        <details className="text-[10px] text-slate-300">
+                          <summary className="cursor-pointer text-fuchsia-300 font-bold select-none">
+                            View Reasoning Trace (&lt;think&gt;)
+                          </summary>
+                          <p className="mt-1.5 p-2 rounded-lg bg-slate-950/80 border border-slate-800 whitespace-pre-wrap leading-relaxed text-slate-400">
+                            {selectedStep.aiMeta.reasoning}
+                          </p>
+                        </details>
+                      )}
+                    </div>
+                  )}
+
                   {/* Output Payload JSON */}
                   {selectedStep.outputPayload && (
                     <div className="space-y-1">
